@@ -1,0 +1,57 @@
+name: Residential Proxies
+on:
+  workflow_dispatch:
+
+jobs:
+  residential-proxies:
+    runs-on: windows-latest
+    steps:
+      # خطوة 1: Checkout Repository
+      - name: Checkout Repository
+        uses: actions/checkout@v3
+
+      # خطوة 2: Fetch Proxies and Validate
+      - name: Fetch and Validate Residential Proxies
+        run: |
+          $proxyListUrl = "https://www.proxy-list.download/api/v1/get?type=residential"
+          $proxies = Invoke-RestMethod -Uri $proxyListUrl
+          $proxyArray = $proxies -split "`n"
+
+          $validProxies = @()
+          $maxProxies = 1000
+
+          Write-Host "Validating proxies, this may take several minutes..."
+
+          foreach ($proxy in $proxyArray) {
+              if ($validProxies.Count -ge $maxProxies) { break }
+
+              $parts = $proxy -split ":"
+              if ($parts.Length -ne 2) { continue }
+              $ip = $parts[0].Trim()
+              $port = [int]$parts[1].Trim()
+
+              try {
+                  $tcpTest = Test-NetConnection -ComputerName $ip -Port $port -InformationLevel "Quiet"
+                  if ($tcpTest) {
+                      $validProxies += $proxy
+                      Write-Host "Valid proxy: $proxy"
+                  }
+              } catch {
+                  continue
+              }
+          }
+
+          # حفظ البروكسيات الصالحة
+          $filePath = "$env:GITHUB_WORKSPACE\residential_proxies.txt"
+          $validProxies | Out-File -FilePath $filePath -Encoding UTF8
+
+          Write-Host "Saved $($validProxies.Count) valid residential proxies to $filePath"
+
+      # خطوة 3: Commit and Push
+      - name: Commit and Push Proxies
+        run: |
+          git config --global user.name "github-actions"
+          git config --global user.email "actions@github.com"
+          git add residential_proxies.txt
+          git commit -m "Update valid residential proxies"
+          git push
